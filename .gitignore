@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Ambienti virtuali
+.venv/
+venv/
+env/
+
+# Variabili d'ambiente e credenziali: mai in repository
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Output e log
+*.log
+*.pcap
+*.pcapng
+output/
+
+# Cache del proxy e grafici di trace_scapy
+cache/
+*.svg
+
+# Sistema operativo / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

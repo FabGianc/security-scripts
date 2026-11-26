@@ -1,0 +1,2 @@
+# Necessario solo per trace_scapy.py
+scapy>=2.5
