@@ -19,8 +19,9 @@ di alto livello.
 | `Traceroute.py` | ICMP | Traceroute con raw socket: invia pacchetti con TTL crescente e legge i Time Exceeded dei router | root / amministratore |
 | `trace_scapy.py` | ICMP/TCP | Traceroute con [Scapy](https://scapy.net/) e grafico del percorso | root / amministratore |
 | `UDPPinger.py` | UDP | Server UDP che risponde in maiuscolo, simulando una perdita del 40% dei pacchetti | — |
-| `WebServer.py` | HTTP | Web server minimale che serve i file della cartella corrente (porta 12000) | — |
-| `ProxyServer.py` | HTTP | Proxy HTTP con cache su disco (porta 8888) | — |
+| `WebServer.py` | HTTP | Web server minimale che serve i file della cartella corrente (porta 12000), con blocco del path traversal | — |
+| `ProxyServer.py` | HTTP | Proxy HTTP con cache su disco (porta 8888) verso siti HTTP sulla porta 80 | — |
+| `proxy-chain/` | HTTP | Proxy con cache e web server configurabili, pensati per lavorare in coppia (vedi sotto) | — |
 | `SMTP.py` | SMTP | Client SMTP che dialoga col server comando per comando (EHLO, STARTTLS, AUTH LOGIN, MAIL FROM, RCPT TO, DATA) | — |
 
 Gli esercizi seguono lo schema dei laboratori di socket programming del testo
@@ -47,8 +48,47 @@ python3 UDPPinger.py
 python3 WebServer.py
 
 # proxy sulla porta 8888: aprire http://localhost:8888/www.example.com
+# (solo siti in HTTP; si puo' indicare la porta: /host:8080/pagina)
 python3 ProxyServer.py <ip_del_proxy>
 ```
+
+## proxy-chain: proxy e web server in coppia
+
+`WebServer.py` e `ProxyServer.py` sono due esercizi indipendenti. La cartella
+`proxy-chain/` contiene una versione dei due pensata per lavorare insieme:
+
+```
+client (browser, curl)  ->  caching_proxy.py :8888  ->  web_server.py :12000
+```
+
+```bash
+cd proxy-chain
+python3 web_server.py --port 12000 --root ./www                       # terminale 1
+python3 caching_proxy.py --listen-port 8888 \
+        --upstream-host 127.0.0.1 --upstream-port 12000              # terminale 2
+
+curl -i http://127.0.0.1:8888/index.html    # X-Cache: MISS (scaricata dal web server)
+curl -i http://127.0.0.1:8888/index.html    # X-Cache: HIT  (servita dalla cache)
+```
+
+**web_server.py**
+- `--host`, `--port`, `--root`: indirizzo, porta e cartella da servire
+- accetta la richiesta sia in *origin-form* (`GET /index.html`) sia in
+  *absolute-form* (`GET http://host:12000/index.html`), la forma usata dai proxy
+- GET e HEAD, una connessione per thread, `Content-Type` ricavato dall'estensione
+- path traversal bloccato (anche con `%2e%2e` e `%2f`): risposta 403
+
+**caching_proxy.py**
+- `--listen-host`, `--listen-port`: dove ascolta il proxy
+- `--upstream-host`, `--upstream-port`: il server di destinazione
+- `--cache-dir`, `--no-cache`: cartella della cache o cache disattivata
+- `--origin-form`: inoltra `GET /percorso` invece dell'URL completo
+- inoltra **sempre** all'upstream configurato, anche se il client indica un
+  altro host: non è un open proxy
+- intestazione `X-Cache: HIT|MISS`; salva in cache solo le risposte 200 alle GET,
+  con nome file = SHA-256 dell'URL
+
+Funziona anche configurando il proxy nel client: `curl -x http://127.0.0.1:8888 http://qualsiasi/index.html`.
 
 **SMTP.py**: prima di lanciarlo inserisci nel file il mittente, il
 destinatario e le credenziali codificate in Base64. Con Gmail serve una
@@ -56,15 +96,19 @@ destinatario e le credenziali codificate in Base64. Con Gmail serve una
 la password dell'account. **Non fare commit del file con le credenziali
 dentro.**
 
-## Limiti noti
+## Note di sicurezza e limiti noti
 
-- `WebServer.py` apre il percorso richiesto senza validarlo: chi lo raggiunge
-  può leggere file al di fuori della cartella (path traversal). È un buon
-  esempio di vulnerabilità da studiare, ma è un motivo in più per tenerlo solo
-  su `localhost`.
-- `ProxyServer.py` deriva da uno scheletro scritto per Python 2: alcune
-  chiamate (`send` con stringhe, `makefile`) vanno adattate per funzionare con
-  Python 3.
+- Nella prima versione `WebServer.py` apriva il percorso richiesto senza
+  validarlo, e chi lo raggiungeva poteva leggere qualsiasi file fuori dalla
+  cartella (`GET /../file`): un path traversal da manuale. Ora il percorso
+  viene decodificato, normalizzato e confrontato con la cartella radice, e le
+  richieste che ne escono ricevono 403. Lo stesso problema c'era nella cache
+  di `ProxyServer.py`, dove il nome del file era scelto dal client: ora è
+  l'hash dell'URL.
+- I proxy non gestiscono HTTPS (metodo `CONNECT`) né le connessioni
+  persistenti: ogni richiesta usa una connessione nuova.
+- La cache non tiene conto di `Cache-Control` o `Expires`: una pagina resta in
+  cache finché non svuoti la cartella.
 - `UDPPinger.py` contiene solo il lato server: il client va scritto come
   esercizio, oppure si può usare `nc -u localhost 12000`.
 
